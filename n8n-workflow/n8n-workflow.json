@@ -1,0 +1,436 @@
+{
+  "name": "My workflow",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "tickets/ingest",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "0bba6837-8a3f-417b-b72c-93173a419dc8",
+      "name": "01 - Webhook: Ingest Ticket",
+      "webhookId": "2966470f-733a-4e94-a83b-29577b5c38e7"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "f8ae15f7-06e4-4302-9061-e9d9cdabbfc0",
+              "name": "ticket_id",
+              "value": "={{$json.body.ticket_id}}",
+              "type": "string"
+            },
+            {
+              "id": "b8e4c107-4110-43d0-a7bd-4fab34396def",
+              "name": "description",
+              "value": "={{$json.body.description}}",
+              "type": "string"
+            },
+            {
+              "id": "b028bb33-6319-4a85-bfe1-0026f7d088b6",
+              "name": "source",
+              "value": "={{$json.body.source || \"webhook\"}}",
+              "type": "string"
+            },
+            {
+              "id": "38992795-89d8-483b-ae67-7a6ee54b20e6",
+              "name": "requested_at",
+              "value": "={{$json.body.requested_at}}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        208,
+        0
+      ],
+      "id": "4858b02e-6376-4ccb-8d01-13a725edb37a",
+      "name": "02 - Edit Fields: Normalize Input"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://python-api-fuw3.onrender.com/process-ticket",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "ticket_id",
+              "value": "={{$json.ticket_id}}"
+            },
+            {
+              "name": "description",
+              "value": "={{$json.description}}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        464,
+        128
+      ],
+      "id": "206e1d6b-3b61-47b1-9367-e92c0f8dd14a",
+      "name": "03 - HTTP Request: Classify Ticket (API)"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "996244e4-a117-4192-a193-3e391de9514f",
+              "leftValue": "={{$json.category}}",
+              "rightValue": "^(TECHNICAL|BILLING|SALES|OTHER)$",
+              "operator": {
+                "type": "string",
+                "operation": "regex"
+              }
+            },
+            {
+              "id": "61ac91a5-fcbe-4671-9244-bcdc4c618f32",
+              "leftValue": "={{$json.sentiment}}",
+              "rightValue": "^(POSITIVE|NEUTRAL|NEGATIVE)$",
+              "operator": {
+                "type": "string",
+                "operation": "regex"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        656,
+        352
+      ],
+      "id": "6e3cf56a-accc-417d-8285-0239d329f131",
+      "name": "04 - IF: Guardrails (Enums OK?)"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "tableId": "tickets",
+        "matchType": "allFilters",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "id",
+              "condition": "eq",
+              "keyValue": "={{$json.ticket_id || $node[\"02 - Edit Fields: Normalize Input\"].json.ticket_id}}"
+            }
+          ]
+        },
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "processed",
+              "fieldValue": "={{true}}"
+            },
+            {
+              "fieldId": "category",
+              "fieldValue": "={{$json.category}}"
+            },
+            {
+              "fieldId": "sentiment",
+              "fieldValue": "={{$json.sentiment}}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        784,
+        48
+      ],
+      "id": "be674724-e75a-4efd-9d0d-a8ab1146e1e0",
+      "name": "05 - Supabase: Update Ticket",
+      "credentials": {
+        "supabaseApi": {
+          "id": "4EGxXo96q5yUF5tN",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "f3d3afd7-8539-4105-83a3-9eb5c22b5606",
+              "leftValue": "={{$json.sentiment || $node[\"03 - HTTP Request: Classify Ticket (API)\"].json.sentiment}}",
+              "rightValue": "NEGATIVE",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        992,
+        144
+      ],
+      "id": "20dfe1c7-c5b0-45d7-a6ed-34d066e7f414",
+      "name": "06 - IF: sentiment == NEGATIVE"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "e04b7ac1-b19a-483c-a09c-ce0f933a8bf4",
+              "name": "notified",
+              "value": true,
+              "type": "boolean"
+            },
+            {
+              "id": "51cda030-3ff5-4cc8-9f36-c8f60c38b34a",
+              "name": "notification_type",
+              "value": "SIMULATED_EMAIL",
+              "type": "string"
+            },
+            {
+              "id": "5a2ae0f4-0b6b-45c9-acde-6baac84105bd",
+              "name": "notification_message",
+              "value": "Ticket NEGATIVE -> alert simulated",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1232,
+        -16
+      ],
+      "id": "10b9ef8f-d9a1-42bf-8fcd-edc7a88ad3f0",
+      "name": "07 - Edit Fields: Log/Email (Simulado)"
+    },
+    {
+      "parameters": {
+        "enableResponseOutput": true,
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({\n  ticket_id: $json.ticket_id ?? $node[\"02 - Edit Fields: Normalize Input\"].json.ticket_id,\n  processed: $json.processed ?? true,\n  category: $json.category ?? $node[\"03 - HTTP Request: Classify Ticket (API)\"].json.category,\n  sentiment: $json.sentiment ?? $node[\"03 - HTTP Request: Classify Ticket (API)\"].json.sentiment,\n  notified: $json.notified ?? false,\n  notification_type: $json.notification_type ?? null,\n  notification_message: $json.notification_message ?? null,\n  error_code: $json.error_code ?? null,\n  error_message: $json.error_message ?? null\n}) }}\n",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1344,
+        368
+      ],
+      "id": "350f4738-8276-4312-a518-f12d3a0e880c",
+      "name": "08 - Respond to Webhook: Summary"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "7a4653db-e570-4d11-8b52-d51d6adb420f",
+              "name": "processed",
+              "value": false,
+              "type": "boolean"
+            },
+            {
+              "id": "b0a21151-cdea-4eba-8d1c-f14a997a4eab",
+              "name": "notified",
+              "value": false,
+              "type": "boolean"
+            },
+            {
+              "id": "541431ef-a2af-4728-a5d9-5b562d32a617",
+              "name": "error_code",
+              "value": "INVALID_ENUMS",
+              "type": "string"
+            },
+            {
+              "id": "8d2caefe-2fbb-4fe3-a07e-2468f346113e",
+              "name": "error_message",
+              "value": "AI returned category/sentiment outside allowed enums",
+              "type": "string"
+            },
+            {
+              "id": "37ac2d0e-f383-404c-9478-0bc9f7c117ce",
+              "name": "category",
+              "value": "={{$json.category}}",
+              "type": "string"
+            },
+            {
+              "id": "6769ce34-29ec-46e8-bd9c-574d557b7ecf",
+              "name": "sentiment",
+              "value": "={{$json.sentiment}}",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        864,
+        448
+      ],
+      "id": "23a3503e-b49a-4922-8f85-539bc7530a17",
+      "name": "04b Edit Fields: Guardrails Fail"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "01 - Webhook: Ingest Ticket": {
+      "main": [
+        [
+          {
+            "node": "02 - Edit Fields: Normalize Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "02 - Edit Fields: Normalize Input": {
+      "main": [
+        [
+          {
+            "node": "03 - HTTP Request: Classify Ticket (API)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "03 - HTTP Request: Classify Ticket (API)": {
+      "main": [
+        [
+          {
+            "node": "04 - IF: Guardrails (Enums OK?)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "04 - IF: Guardrails (Enums OK?)": {
+      "main": [
+        [
+          {
+            "node": "05 - Supabase: Update Ticket",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "04b Edit Fields: Guardrails Fail",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "05 - Supabase: Update Ticket": {
+      "main": [
+        [
+          {
+            "node": "06 - IF: sentiment == NEGATIVE",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "06 - IF: sentiment == NEGATIVE": {
+      "main": [
+        [
+          {
+            "node": "07 - Edit Fields: Log/Email (Simulado)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "08 - Respond to Webhook: Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "07 - Edit Fields: Log/Email (Simulado)": {
+      "main": [
+        [
+          {
+            "node": "08 - Respond to Webhook: Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "04b Edit Fields: Guardrails Fail": {
+      "main": [
+        [
+          {
+            "node": "08 - Respond to Webhook: Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": false
+  },
+  "versionId": "5911090e-21e2-4453-baa9-85a4e7148cb1",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "e66612b5bd00b5bac7aa4c947f6b6e53143f8689025577164a7111e3d1fd8831"
+  },
+  "id": "wrf11La2FIwFggDwdYcLs",
+  "tags": []
+}
