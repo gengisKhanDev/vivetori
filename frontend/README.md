@@ -1,73 +1,174 @@
-# React + TypeScript + Vite
+# Prueba Técnica — Fase 4 (Frontend / Dashboard)
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+## Objetivo
+Implementar el **Dashboard web** para operación y validación end-to-end del sistema de tickets:
 
-Currently, two official plugins are available:
+- Visualizar tickets almacenados en **Supabase** (lectura).
+- Actualización en tiempo real (Realtime) ante **INSERT/UPDATE**.
+- Disparar procesamiento vía **Webhook de n8n** para clasificar y marcar tickets como `processed=true`.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Babel](https://babeljs.io/) (or [oxc](https://oxc.rs) when used in [rolldown-vite](https://vite.dev/guide/rolldown)) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
+## Decisión de arquitectura (Contrato Final)
+- El Dashboard **NO** clasifica tickets.
+- El Dashboard **NO** escribe `category/sentiment/processed` directamente en Supabase.
+- El Dashboard **dispara n8n** (Webhook) con `{ ticket_id, description }`.
+- **n8n** orquesta el flujo: llama el **AI Service** (FastAPI) y realiza el **UPDATE** en Supabase.
 
-## React Compiler
+---
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+## Entregables
+- `frontend/` (Vite + React + TypeScript + Tailwind)
+- UI de tickets con filtros y conteos
+- Integración:
+  - Supabase (lectura + Realtime)
+  - n8n Webhook (procesamiento bajo demanda)
 
-## Expanding the ESLint configuration
+---
 
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
+## Funcionalidades
+- Listado de tickets (últimos 100 por `created_at desc`).
+- Contadores: **Pendientes** vs **Procesados**.
+- Filtros:
+  - Búsqueda por texto (description)
+  - Estado: `ALL | PENDING | PROCESSED`
+  - Categoría: `ALL | TECHNICAL | BILLING | SALES | OTHER`
+  - Sentiment: `ALL | POSITIVE | NEUTRAL | NEGATIVE`
+- Realtime:
+  - INSERT: entra un ticket nuevo sin recargar.
+  - UPDATE: refleja cambios (processed/category/sentiment) sin recargar.
+- Acción por ticket:
+  - Botón **Procesar** (solo cuando `processed=false`).
+  - Estado por ticket: “Procesando…” + manejo de error por ticket.
+  - Fallback de lectura (refetch) tras disparar n8n para robustez de demo.
 
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
+---
 
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
+## Contrato del Webhook (n8n)
 
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+### Endpoint
+- `POST ${VITE_N8N_WEBHOOK_URL}`
+
+### Request
+```json
+{
+  "ticket_id": "uuid-string",
+  "description": "texto del ticket"
+}
 ```
 
-You can also install [eslint-plugin-react-x](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-dom) for React-specific lint rules:
+### Response
+- Se acepta `application/json` o respuesta vacía.
+- La actualización final visible en el Dashboard depende del **UPDATE** en Supabase ejecutado por n8n.
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
+---
 
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+## Variables de entorno
+
+### `.env.local` (local)
+Crear en `frontend/.env.local`:
+
+```env
+VITE_SUPABASE_URL=https://<project-ref>.supabase.co
+VITE_SUPABASE_PUBLISHABLE_KEY=<publishable_key>
+
+VITE_N8N_WEBHOOK_URL=https://<tu-n8n>/webhook/tickets/ingest
+VITE_N8N_WEBHOOK_TOKEN=
 ```
+
+**Reglas**
+- El `.env.local` real no se versiona.
+- El frontend utiliza **publishable/anon key** (clave pública de cliente). No usar `service_role` en frontend.
+
+---
+
+## Ejecución local
+
+Desde `frontend/`:
+
+Instalar dependencias:
+```bash
+npm install
+```
+
+Desarrollo:
+```bash
+npm run dev
+```
+
+Build:
+```bash
+npm run build
+```
+
+Preview local del build:
+```bash
+npm run preview
+```
+
+---
+
+## Despliegue (Netlify)
+
+### Configuración recomendada (monorepo)
+- **Base directory:** `frontend/`
+- **Build command:** `npm run build`
+- **Publish directory:** `dist`
+
+### Variables de entorno (Netlify)
+Configurar en el sitio (Builds / Production):
+- `VITE_SUPABASE_URL`
+- `VITE_SUPABASE_PUBLISHABLE_KEY`
+- `VITE_N8N_WEBHOOK_URL`
+- `VITE_N8N_WEBHOOK_TOKEN` (opcional)
+
+**Nota operativa**
+- Las variables `VITE_*` se inyectan en build. Cambios de env vars requieren **redeploy**.
+
+---
+
+## Estructura del proyecto (resumen)
+```
+src/
+  lib/
+    supabaseClient.ts
+  features/
+    tickets/
+      TicketsPage.tsx
+      useTickets.ts
+      n8n.ts
+      types.ts
+      components/
+        Badge.tsx
+```
+
+---
+
+## Criterios de aceptación (Fase 4)
+- El Dashboard lista tickets desde Supabase y muestra estado.
+- Los filtros funcionan sin recarga.
+- Realtime refleja INSERT/UPDATE.
+- El botón **Procesar** dispara n8n con el contrato mínimo.
+- Tras procesamiento, el ticket aparece como `processed=true` y se muestran `category` y `sentiment`.
+
+---
+
+## Errores esperados y troubleshooting
+
+### `Invalid supabaseUrl: Must be a valid HTTP or HTTPS URL`
+- `VITE_SUPABASE_URL` vacío o sin `https://`.
+
+### El botón “Procesar” no produce cambios
+- Verificar que `VITE_N8N_WEBHOOK_URL` esté definido.
+- Verificar en Network que el `POST` al webhook se emite y recibe respuesta.
+- Verificar que n8n ejecuta el UPDATE en Supabase.
+- Si Realtime no refleja el UPDATE, el fallback (refetch) debe recuperar el estado actualizado.
+
+### `Unexpected end of JSON input`
+- Respuesta vacía del webhook.
+- El helper `n8n.ts` tolera respuesta vacía y no falla por parseo.
+
+---
+
+## Seguridad
+- No versionar `.env.local`.
+- No exponer `service_role`.
+- Un token en `VITE_N8N_WEBHOOK_TOKEN` **no es secreto** en frontend (se entrega al navegador). Para secretos reales, usar un proxy server-side.
